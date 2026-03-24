@@ -1,0 +1,96 @@
+{
+  "generatedAt": "2026-02-28T23:59:00.000000",
+  "month": "February 2026",
+  "trailingWeeks": [
+    "Jan 26 \u2013 Feb 01",
+    "Feb 02 \u2013 Feb 08",
+    "Feb 09 \u2013 Feb 15",
+    "Feb 16 \u2013 Feb 22"
+  ],
+  "offices": {
+    "Orem": {
+      "activeSetters": 14,
+      "activeClosers": 5,
+      "totalActiveReps": 19,
+      "trailingDmsPerSetter": 178.4,
+      "trailingRanAppts": 2.6,
+      "monthlyRevenue": 747832,
+      "revenueGoal": 850000,
+      "pctToGoal": 88.0,
+      "pctThroughMonth": 100.0,
+      "paceStatus": "yellow",
+      "repsBootcamp": 2,
+      "repsStartDate": 9,
+      "healthScore": 62,
+      "healthTrend": [
+        48,
+        52,
+        55,
+        58,
+        60,
+        62
+      ],
+      "dmsColor": "yellow",
+      "apptsColor": "yellow",
+      "bootcampColor": "yellow",
+      "startDateColor": "green",
+      "revPerRepWk": 16200
+    },
+    "Boise": {
+      "activeSetters": 6,
+      "activeClosers": 1,
+      "totalActiveReps": 7,
+      "trailingDmsPerSetter": 211.2,
+      "trailingRanAppts": 3.4,
+      "monthlyRevenue": 249416,
+      "revenueGoal": 225000,
+      "pctToGoal": 110.9,
+      "pctThroughMonth": 100.0,
+      "paceStatus": "green",
+      "repsBootcamp": 1,
+      "repsStartDate": 5,
+      "healthScore": 84,
+      "healthTrend": [
+        65,
+        70,
+        74,
+        78,
+        81,
+        84
+      ],
+      "dmsColor": "green",
+      "apptsColor": "green",
+      "bootcampColor": "red",
+      "startDateColor": "green",
+      "revPerRepWk": 17400
+    },
+    "Phoenix": {
+      "activeSetters": 3,
+      "activeClosers": 1,
+      "totalActiveReps": 4,
+      "trailingDmsPerSetter": 138.1,
+      "trailingRanAppts": 1.7,
+      "monthlyRevenue": 64183,
+      "revenueGoal": 150000,
+      "pctToGoal": 42.8,
+      "pctThroughMonth": 100.0,
+      "paceStatus": "red",
+      "repsBootcamp": 1,
+      "repsStartDate": 2,
+      "healthScore": 32,
+      "healthTrend": [
+        45,
+        42,
+        38,
+        36,
+        34,
+        32
+      ],
+      "dmsColor": "red",
+      "apptsColor": "red",
+      "bootcampColor": "red",
+      "startDateColor": "red",
+      "revPerRepWk": 12800
+    }
+  }
+}
