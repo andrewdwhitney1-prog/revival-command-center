@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { T, MONO, COND, SANS, ProgressBar, Sparkline, Badge, Btn, OFFICE_COLORS, fmt$ } from '../components/shared'
 import { OFFICES, OFFICE_STATS, ALERTS, INCOMING_REPS, SETTER_LB, INSIGHTS, CALENDAR_EVENTS, EVENT_COLORS, fetchHealthData, getTargets, calcHealthScore, healthColor, healthLabel } from '../data/api'
-import { useLiveOfficeStats, useRecruitingStats } from '../data/supabase'
+import { useLiveOfficeStats, useRecruitingStats, fetchNewReps, generateLiveInsights } from '../data/supabase'
 import { AreaChart, Area, ResponsiveContainer, Tooltip } from 'recharts'
 
 // ── STAT COLOR MAP ────────────────────────────────────────────────────────────
@@ -238,70 +238,52 @@ function RevTrendChart() {
   )
 }
 
-// ── INCOMING REPS TABLE ───────────────────────────────────────────────────────
+// ── INCOMING REPS TABLE (LIVE from Supabase) ─────────────────────────────────
 function IncomingRepsTable() {
-  const [reps, setReps] = useState(INCOMING_REPS)
-  const toggle = (id, field) => setReps(prev => prev.map(r => r.id === id ? { ...r, [field]: !r[field] } : r))
+  const [reps, setReps] = useState([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    fetchNewReps(45)
+      .then(r => { setReps(r); setLoading(false) })
+      .catch(() => { setReps(INCOMING_REPS); setLoading(false) })
+  }, [])
+
+  if (loading) return <div style={{ fontFamily:MONO, fontSize:10, color:T.muted, padding:20, textAlign:'center' }}>Loading new reps...</div>
+  if (!reps.length) return <div style={{ fontFamily:MONO, fontSize:10, color:T.muted, padding:20, textAlign:'center' }}>No new reps in last 45 days</div>
 
   return (
     <div>
+      <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:8 }}>
+        <span style={{ fontFamily:MONO, fontSize:9, color:T.cyan, letterSpacing:'0.08em' }}>● LIVE</span>
+        <span style={{ fontFamily:MONO, fontSize:9, color:T.muted }}>{reps.length} reps in last 45 days</span>
+      </div>
       <div style={{ overflowX:'auto' }}>
         <table style={{ width:'100%', borderCollapse:'separate', borderSpacing:'0 3px' }}>
           <thead>
             <tr>
-              {['NAME', 'OFFICE', 'START DATE', 'SOURCE', 'PITCH ✓', 'ONBOARDING ✓'].map((col, i) => (
-                <th key={col} style={{ fontFamily:MONO, fontSize:9, color:T.muted, letterSpacing:'0.1em', padding:'6px 10px', textAlign: i >= 4 ? 'center' : 'left', borderBottom:`1px solid ${T.border}`, whiteSpace:'nowrap' }}>{col}</th>
+              {['NAME', 'OFFICE', 'START DATE', 'DAYS AGO'].map((col) => (
+                <th key={col} style={{ fontFamily:MONO, fontSize:9, color:T.muted, letterSpacing:'0.1em', padding:'6px 10px', textAlign:'left', borderBottom:`1px solid ${T.border}`, whiteSpace:'nowrap' }}>{col}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {reps.map((rep, ri) => {
               const oc = OFFICE_COLORS[rep.office] || T.muted
-              const bothDone = rep.pitchPassedOff && rep.onboardingComplete
+              const fresh = rep.daysNum <= 7
               return (
                 <tr key={rep.id} style={{ background: ri%2===0 ? 'rgba(255,255,255,0.025)' : 'transparent', transition:'background 0.15s' }}>
-                  <td style={{ padding:'9px 10px', fontFamily:COND, fontSize:14, fontWeight:700, color: bothDone ? T.muted : T.text, textDecoration: bothDone ? 'line-through' : 'none' }}>{rep.name}</td>
+                  <td style={{ padding:'9px 10px', fontFamily:COND, fontSize:14, fontWeight:700, color:T.text }}>{rep.name}</td>
                   <td style={{ padding:'9px 10px' }}>
                     <span style={{ fontFamily:MONO, fontSize:9, color:oc, background:`${oc}20`, borderRadius:4, padding:'2px 6px', letterSpacing:'0.08em' }}>{rep.office.toUpperCase()}</span>
                   </td>
                   <td style={{ padding:'9px 10px', fontFamily:MONO, fontSize:10, color:T.muted, whiteSpace:'nowrap' }}>{rep.startDate}</td>
-                  <td style={{ padding:'9px 10px', fontFamily:SANS, fontSize:12, color:T.text }}>{rep.source}</td>
-                  <td style={{ padding:'9px 10px', textAlign:'center' }}>
-                    <button
-                      onClick={() => toggle(rep.id, 'pitchPassedOff')}
-                      aria-label={`Pitch passed off: ${rep.pitchPassedOff ? 'yes' : 'no'}`}
-                      style={{ width:22, height:22, borderRadius:5, border:`2px solid ${rep.pitchPassedOff ? T.cyan : T.border}`, background: rep.pitchPassedOff ? T.cyan : 'transparent', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', margin:'0 auto', transition:'all 0.15s' }}
-                    >
-                      {rep.pitchPassedOff && <span style={{ color:'#07080A', fontSize:12, fontWeight:900, lineHeight:1 }}>✓</span>}
-                    </button>
-                  </td>
-                  <td style={{ padding:'9px 10px', textAlign:'center' }}>
-                    <button
-                      onClick={() => toggle(rep.id, 'onboardingComplete')}
-                      aria-label={`Onboarding complete: ${rep.onboardingComplete ? 'yes' : 'no'}`}
-                      style={{ width:22, height:22, borderRadius:5, border:`2px solid ${rep.onboardingComplete ? '#4CAF72' : T.border}`, background: rep.onboardingComplete ? '#4CAF72' : 'transparent', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', margin:'0 auto', transition:'all 0.15s' }}
-                    >
-                      {rep.onboardingComplete && <span style={{ color:'#07080A', fontSize:12, fontWeight:900, lineHeight:1 }}>✓</span>}
-                    </button>
-                  </td>
+                  <td style={{ padding:'9px 10px', fontFamily:MONO, fontSize:10, color: fresh ? T.cyan : T.muted, fontWeight: fresh ? 700 : 400 }}>{rep.daysAgo}</td>
                 </tr>
               )
             })}
           </tbody>
         </table>
-      </div>
-      <div style={{ marginTop:10, display:'flex', gap:16 }}>
-        <div style={{ display:'flex', alignItems:'center', gap:6 }}>
-          <div style={{ width:10, height:10, borderRadius:2, background:T.cyan }} />
-          <span style={{ fontFamily:MONO, fontSize:9, color:T.muted }}>PITCH PASSED OFF</span>
-        </div>
-        <div style={{ display:'flex', alignItems:'center', gap:6 }}>
-          <div style={{ width:10, height:10, borderRadius:2, background:'#4CAF72' }} />
-          <span style={{ fontFamily:MONO, fontSize:9, color:T.muted }}>ONBOARDING COMPLETE</span>
-        </div>
-        <div style={{ marginLeft:'auto', fontFamily:MONO, fontSize:9, color:T.muted }}>
-          {reps.filter(r => r.pitchPassedOff && r.onboardingComplete).length}/{reps.length} COMPLETE
-        </div>
       </div>
     </div>
   )
@@ -607,8 +589,15 @@ function DayView() {
 function SmartInsightsPanel() {
   const [panelView, setPanelView] = useState('insights')
   const [filter, setFilter] = useState('all')
-  const filtered = filter === 'all' ? INSIGHTS : INSIGHTS.filter(i => i.type === filter)
+  const [liveInsights, setLiveInsights] = useState(null)
   const todayLabel = new Date().toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric' }).toUpperCase()
+
+  useEffect(() => {
+    generateLiveInsights().then(setLiveInsights).catch(() => {})
+  }, [])
+
+  const allInsights = liveInsights && liveInsights.length > 0 ? liveInsights : INSIGHTS
+  const filtered = filter === 'all' ? allInsights : allInsights.filter(i => i.type === filter)
 
   return (
     <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:14, padding:'18px 18px 14px', display:'flex', flexDirection:'column', gap:0, flex:1 }}>
@@ -652,8 +641,8 @@ function SmartInsightsPanel() {
 
           {/* Footer */}
           <div style={{ marginTop:10, paddingTop:8, borderTop:`1px solid ${T.border}`, display:'flex', alignItems:'center', gap:6 }}>
-            <span style={{ width:6, height:6, borderRadius:'50%', background:'#4CAF72', display:'inline-block' }} />
-            <span style={{ fontFamily:MONO, fontSize:8, color:T.muted }}>POWERED BY CLAUDE · UPDATED 11:30 AM</span>
+            <span style={{ width:6, height:6, borderRadius:'50%', background: liveInsights ? '#4CAF72' : T.muted, display:'inline-block' }} />
+            <span style={{ fontFamily:MONO, fontSize:8, color:T.muted }}>{liveInsights ? `● LIVE · ${allInsights.length} INSIGHTS` : 'POWERED BY CLAUDE · LOADING...'}</span>
             <button style={{ marginLeft:'auto', fontFamily:MONO, fontSize:8, color:T.cyan, background:'transparent', border:`1px solid ${T.cyan}40`, borderRadius:4, padding:'3px 8px', cursor:'pointer' }}>↻ REFRESH ALL</button>
           </div>
         </>

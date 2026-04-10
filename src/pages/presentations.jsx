@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { T, MONO, COND, SANS, TabBar, Btn, ProgressBar, StatCard, fmt$ } from '../components/shared'
 import { OFFICE_STATS, REPS } from '../data/api'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, RadarChart, Radar, PolarGrid, PolarAngleAxis, PieChart, Pie } from 'recharts'
 import { OFFICE_COLORS } from '../components/shared'
+import { fetchCurrentWeek, fetchTopClosersMTD, fetchMTDFunnel } from '../data/supabase'
 
 // ── COMMISSION COMPARISON CALCULATOR ─────────────────────────────────────────
 function CommissionCalc() {
@@ -127,27 +128,97 @@ function CommissionCalc() {
 // ── SALES DATA VISUALIZER ─────────────────────────────────────────────────────
 function SalesDataViz() {
   const [officeFilter, setOfficeFilter] = useState('All')
-  const offices = officeFilter === 'All' ? ['Orem','Phoenix','Boise'] : [officeFilter]
+  const [liveData, setLiveData] = useState(null)
+  const [weekLabel, setWeekLabel] = useState('')
+  const [mtdClosers, setMtdClosers] = useState(null)
+  const [mtdFunnel, setMtdFunnel] = useState(null)
+  const [view, setView] = useState('week') // 'week' | 'mtd'
 
-  const repData = REPS
-    .filter(r => r.role==='Closer' && r.status==='active' && (officeFilter==='All'||r.office===officeFilter))
-    .sort((a,b) => b.revenue-a.revenue)
-    .map(r => ({ name:r.name.split(' ')[0], rev:r.revenue, closes:r.closes, stc:r.stc, oc:OFFICE_COLORS[r.office] }))
+  useEffect(() => {
+    fetchCurrentWeek().then(d => {
+      setWeekLabel(d.week_label || '')
+      setLiveData(d.rows || [])
+    }).catch(() => {})
+    fetchTopClosersMTD(20).then(setMtdClosers).catch(() => {})
+    fetchMTDFunnel().then(setMtdFunnel).catch(() => {})
+  }, [])
 
-  // Funnel data
-  const allSets = 120, allCloses = 32, allInstalls = 28
-  const funnelData = [
-    { stage:'DOOR KNOCKS', value:1200 },
-    { stage:'APPOINTMENTS SET', value:allSets },
-    { stage:'CLOSES', value:allCloses },
-    { stage:'INSTALLED', value:allInstalls },
-  ]
+  // ── Rep data (bar chart) ──
+  let repData
+  if (view === 'mtd' && mtdClosers) {
+    repData = mtdClosers
+      .filter(r => officeFilter === 'All' || r.office === officeFilter)
+      .slice(0, 15)
+      .map(r => ({ name: (r.name || '').split(' ')[0], rev: r.revenue, closes: r.closes, oc: OFFICE_COLORS[r.office] || T.cyan }))
+  } else if (liveData) {
+    repData = liveData
+      .filter(r => r.rev > 0 && (officeFilter === 'All' || r.office === officeFilter))
+      .sort((a, b) => b.rev - a.rev)
+      .slice(0, 15)
+      .map(r => ({ name: r.rep.split(' ')[0], rev: r.rev, closes: r.closed || 0, oc: OFFICE_COLORS[r.office] || T.cyan }))
+  } else {
+    repData = REPS
+      .filter(r => r.role === 'Closer' && r.status === 'active' && (officeFilter === 'All' || r.office === officeFilter))
+      .sort((a, b) => b.revenue - a.revenue)
+      .map(r => ({ name: r.name.split(' ')[0], rev: r.revenue, closes: r.closes, oc: OFFICE_COLORS[r.office] }))
+  }
+
+  // ── Funnel data ──
+  let allSets, allRan, allCloses, allRev, allDms, funnelData
+  if (view === 'mtd' && mtdFunnel) {
+    const f = mtdFunnel
+    allSets = f.total; allRan = f.ran; allCloses = f.closed; allRev = f.rev; allDms = 0
+    funnelData = [
+      { stage: 'TOTAL SCHEDULED', value: allSets },
+      { stage: 'RAN', value: allRan },
+      { stage: 'CLOSES', value: allCloses },
+    ]
+  } else if (liveData) {
+    const filtered = liveData.filter(r => officeFilter === 'All' || r.office === officeFilter)
+    allSets = filtered.reduce((s, r) => s + (r.sets || 0), 0)
+    allRan = filtered.reduce((s, r) => s + (r.ran || 0), 0)
+    allCloses = filtered.reduce((s, r) => s + (r.closed || 0), 0)
+    allRev = filtered.reduce((s, r) => s + (r.rev || 0), 0)
+    allDms = filtered.reduce((s, r) => s + (r.dms || 0), 0)
+    funnelData = [
+      ...(allDms > 0 ? [{ stage: 'DOOR KNOCKS', value: allDms }] : []),
+      { stage: 'APPOINTMENTS SET', value: allSets },
+      { stage: 'RAN', value: allRan },
+      { stage: 'CLOSES', value: allCloses },
+    ]
+  } else {
+    allSets = 120; allRan = 0; allCloses = 32; allRev = 0; allDms = 1200
+    funnelData = [
+      { stage: 'DOOR KNOCKS', value: 1200 },
+      { stage: 'APPOINTMENTS SET', value: 120 },
+      { stage: 'CLOSES', value: 32 },
+      { stage: 'INSTALLED', value: 28 },
+    ]
+  }
+  const funnelMax = funnelData[0]?.value || 1
+
+  // Derive office list from live data
+  const allOffices = new Set()
+  if (liveData) liveData.forEach(r => r.office && allOffices.add(r.office))
+  if (mtdClosers) mtdClosers.forEach(r => r.office && allOffices.add(r.office))
+  const officeList = allOffices.size > 0
+    ? ['All', ...Array.from(allOffices).sort()]
+    : ['All', 'Orem', 'Phoenix', 'Boise']
 
   return (
     <div style={{ display:'flex', flexDirection:'column', gap:16 }}>
-      {/* Filter */}
-      <div style={{ display:'flex', gap:8 }}>
-        {['All','Orem','Phoenix','Boise'].map(o => {
+      {/* View toggle + filter + live badge */}
+      <div style={{ display:'flex', gap:8, alignItems:'center', flexWrap:'wrap' }}>
+        {/* Week / MTD toggle */}
+        <div style={{ display:'flex', gap:2, background:'rgba(255,255,255,0.05)', borderRadius:8, padding:2, marginRight:8 }}>
+          {[['week','THIS WEEK'],['mtd','MTD']].map(([k,l]) => (
+            <button key={k} onClick={() => setView(k)}
+              style={{ padding:'5px 12px', borderRadius:6, border:'none', background:view===k?`${T.cyan}20`:'transparent', color:view===k?T.cyan:T.muted, fontFamily:COND, fontSize:12, fontWeight:700, cursor:'pointer' }}>
+              {l}
+            </button>
+          ))}
+        </div>
+        {officeList.map(o => {
           const oc = OFFICE_COLORS[o]
           return (
             <button key={o} onClick={() => setOfficeFilter(o)}
@@ -156,12 +227,17 @@ function SalesDataViz() {
             </button>
           )
         })}
+        {(liveData || mtdFunnel) && <span style={{ fontFamily:MONO, fontSize:9, color:T.teal, marginLeft:8 }}>● LIVE</span>}
+        {view === 'week' && weekLabel && <span style={{ fontFamily:MONO, fontSize:9, color:T.muted, marginLeft:4 }}>{weekLabel}</span>}
+        {view === 'mtd' && mtdFunnel && <span style={{ fontFamily:MONO, fontSize:9, color:T.muted, marginLeft:4 }}>{mtdFunnel.monthLabel}</span>}
       </div>
 
       <div style={{ display:'grid', gridTemplateColumns:'1fr 280px', gap:16 }}>
         {/* Rep performance bar */}
         <div style={{ background:T.surface2, border:`1px solid ${T.border}`, borderRadius:14, padding:'18px 20px' }}>
-          <div style={{ fontFamily:COND, fontSize:14, fontWeight:800, color:T.text, letterSpacing:'0.06em', marginBottom:14 }}>REP REVENUE — MTD</div>
+          <div style={{ fontFamily:COND, fontSize:14, fontWeight:800, color:T.text, letterSpacing:'0.06em', marginBottom:14 }}>
+            {view === 'mtd' && mtdClosers ? 'TOP CLOSERS — MTD' : liveData ? 'TOP REVENUE — THIS WEEK' : 'REP REVENUE — MTD'}
+          </div>
           <div style={{ height:220 }}>
             <ResponsiveContainer>
               <BarChart data={repData} layout="vertical" margin={{ top:0, right:60, bottom:0, left:0 }}>
@@ -178,20 +254,22 @@ function SalesDataViz() {
 
         {/* Conversion funnel */}
         <div style={{ background:T.surface2, border:`1px solid ${T.border}`, borderRadius:14, padding:'18px 20px' }}>
-          <div style={{ fontFamily:COND, fontSize:14, fontWeight:800, color:T.text, letterSpacing:'0.06em', marginBottom:14 }}>CONVERSION FUNNEL</div>
+          <div style={{ fontFamily:COND, fontSize:14, fontWeight:800, color:T.text, letterSpacing:'0.06em', marginBottom:14 }}>
+            {view === 'mtd' && mtdFunnel ? 'MTD FUNNEL' : liveData ? 'THIS WEEK FUNNEL' : 'CONVERSION FUNNEL'}
+          </div>
           <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
             {funnelData.map((f, i) => {
-              const pct = Math.round((f.value / funnelData[0].value) * 100)
+              const pct = Math.round((f.value / funnelMax) * 100)
               const colors = [T.cyan, T.gold, T.teal, '#4CAF72']
               return (
                 <div key={f.stage}>
                   <div style={{ display:'flex', justifyContent:'space-between', marginBottom:3 }}>
                     <span style={{ fontFamily:MONO, fontSize:9, color:T.muted }}>{f.stage}</span>
-                    <span style={{ fontFamily:COND, fontSize:14, fontWeight:800, color:colors[i] }}>{f.value}</span>
+                    <span style={{ fontFamily:COND, fontSize:14, fontWeight:800, color:colors[i % colors.length] }}>{f.value.toLocaleString()}</span>
                   </div>
                   <div style={{ height:24, background:'rgba(255,255,255,0.05)', borderRadius:6, overflow:'hidden' }}>
-                    <div style={{ height:'100%', width:`${pct}%`, background:`linear-gradient(90deg,${colors[i]}80,${colors[i]})`, borderRadius:6, display:'flex', alignItems:'center', paddingLeft:6 }}>
-                      <span style={{ fontFamily:MONO, fontSize:9, color:'white', fontWeight:600 }}>{pct}%</span>
+                    <div style={{ height:'100%', width:`${Math.max(pct, 2)}%`, background:`linear-gradient(90deg,${colors[i % colors.length]}80,${colors[i % colors.length]})`, borderRadius:6, display:'flex', alignItems:'center', paddingLeft:6 }}>
+                      {pct >= 8 && <span style={{ fontFamily:MONO, fontSize:9, color:'white', fontWeight:600 }}>{pct}%</span>}
                     </div>
                   </div>
                 </div>
@@ -200,9 +278,15 @@ function SalesDataViz() {
           </div>
 
           <div style={{ marginTop:16, padding:'10px', background:`${T.teal}10`, border:`1px solid ${T.teal}30`, borderRadius:8, textAlign:'center' }}>
-            <div style={{ fontFamily:MONO, fontSize:9, color:T.muted }}>SET-TO-CLOSE RATE</div>
-            <div style={{ fontFamily:COND, fontSize:28, fontWeight:900, color:T.teal }}>{Math.round((allCloses/allSets)*100)}%</div>
+            <div style={{ fontFamily:MONO, fontSize:9, color:T.muted }}>{allSets > 0 ? 'SET-TO-CLOSE RATE' : 'CLOSE RATE'}</div>
+            <div style={{ fontFamily:COND, fontSize:28, fontWeight:900, color:T.teal }}>{allSets > 0 ? Math.round((allCloses/allSets)*100) : 0}%</div>
           </div>
+          {allRev > 0 && (liveData || mtdFunnel) && (
+            <div style={{ marginTop:8, padding:'10px', background:`${T.cyan}10`, border:`1px solid ${T.cyan}30`, borderRadius:8, textAlign:'center' }}>
+              <div style={{ fontFamily:MONO, fontSize:9, color:T.muted }}>{view === 'mtd' ? 'MTD REVENUE' : 'WEEK REVENUE'}</div>
+              <div style={{ fontFamily:COND, fontSize:22, fontWeight:900, color:T.cyan }}>{fmt$(Math.round(allRev))}</div>
+            </div>
+          )}
         </div>
       </div>
     </div>

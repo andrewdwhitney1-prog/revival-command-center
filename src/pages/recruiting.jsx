@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { fetchRecruitingPipeline } from "../data/supabase";
 
 // ── TOKENS ────────────────────────────────────────────────────────────────────
 const DARK_C = {
@@ -1419,14 +1420,24 @@ function ListView({ data, onRowClick, isLandscape }) {
 
 // ── FUNNEL VIEW ───────────────────────────────────────────────────────────────
 function FunnelView({ data }) {
-  const counts = STAGES.map(s=>({ ...s, count:data.filter(c=>c.stage===s.id).length }));
-  const top = counts[0].count || 1;
+  const [livePipeline, setLivePipeline] = useState(null);
+  useEffect(() => { fetchRecruitingPipeline().then(r => setLivePipeline(r)).catch(() => {}) }, []);
+  const useLive = livePipeline !== null;
+  const counts = useLive
+    ? STAGES.map(s => { const m = livePipeline.pipeline.find(p => p.key === s.id); return { ...s, count: m ? m.count : 0 }; })
+    : STAGES.map(s=>({ ...s, count:data.filter(c=>c.stage===s.id).length }));
+  const top = Math.max(...counts.map(c => c.count), 1);
+  const totalActive = useLive ? livePipeline.total : data.length;
   return (
     <div style={{ padding:"32px 48px", display:"flex", gap:48, alignItems:"flex-start" }}>
       <div style={{ flex:1, maxWidth:500 }}>
-        <div style={{ fontFamily:COND, fontSize:11, fontWeight:700, color:C.muted, letterSpacing:"0.12em", marginBottom:16 }}>CONVERSION FUNNEL · OREM BRANCH</div>
-        {counts.map((s,i)=>{
-          const next = counts[i+1];
+        <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:16 }}>
+          <span style={{ fontFamily:COND, fontSize:11, fontWeight:700, color:C.muted, letterSpacing:"0.12em" }}>CONVERSION FUNNEL</span>
+          {useLive && <span style={{ fontFamily:MONO, fontSize:8, color:C.teal }}>● LIVE</span>}
+          <span style={{ fontFamily:MONO, fontSize:9, color:C.muted }}>{totalActive} candidates</span>
+        </div>
+        {counts.filter(s => s.count > 0).map((s,i,arr)=>{
+          const next = arr[i+1];
           const conv = next ? Math.round((next.count/(s.count||1))*100) : null;
           const wPct = 38 + (s.count/top)*62;
           const pct  = Math.round((s.count/top)*100);
@@ -1456,16 +1467,27 @@ function FunnelView({ data }) {
       <div style={{ width:240 }}>
         <div style={{ fontFamily:COND, fontSize:11, fontWeight:700, color:C.muted, letterSpacing:"0.12em", marginBottom:16 }}>PIPELINE STATS</div>
         {[
-          { label:"TOTAL ACTIVE",    value:data.length,                                                             color:C.text   },
-          { label:"OVERALL CONV.",   value:"11.1%",                                                                 color:C.teal   },
-          { label:"STALE 10d+",      value:data.filter(c=>c.daysNoUpdate>=10).length,                               color:C.red    },
-          { label:"CONTACTED TODAY", value:data.filter(c=>c.daysNoUpdate===0).length,                               color:C.teal   },
+          { label:"TOTAL ACTIVE",    value:totalActive, color:C.text },
+          { label:"OVERALL CONV.",   value: useLive ? (() => { const a = livePipeline.pipeline.find(p => p.key === 'active'); return a ? `${Math.round((a.count / totalActive) * 100)}%` : '—'; })() : "11.1%", color:C.teal },
+          { label:"STALE 10d+",      value: useLive ? '—' : data.filter(c=>c.daysNoUpdate>=10).length, color:C.red },
+          { label:"CONTACTED TODAY", value: useLive ? '—' : data.filter(c=>c.daysNoUpdate===0).length, color:C.teal },
         ].map(stat=>(
           <div key={stat.label} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"10px 0", borderBottom:`1px solid ${C.border}` }}>
             <span style={{ fontFamily:MONO, fontSize:9, color:C.muted, letterSpacing:"0.1em" }}>{stat.label}</span>
             <span style={{ fontFamily:COND, fontSize:22, fontWeight:700, color:stat.color }}>{stat.value}</span>
           </div>
         ))}
+        {useLive && livePipeline.sourceBreakdown.length > 0 && (
+          <>
+            <div style={{ fontFamily:COND, fontSize:11, fontWeight:700, color:C.muted, letterSpacing:"0.12em", marginTop:20, marginBottom:12 }}>SOURCE BREAKDOWN</div>
+            {livePipeline.sourceBreakdown.slice(0, 6).map(s => (
+              <div key={s.name} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"6px 0" }}>
+                <span style={{ fontFamily:MONO, fontSize:9, color:C.muted }}>{s.name}</span>
+                <span style={{ fontFamily:COND, fontSize:14, fontWeight:700, color:C.gold }}>{s.count} <span style={{ fontSize:10, color:C.muted }}>({s.pct}%)</span></span>
+              </div>
+            ))}
+          </>
+        )}
       </div>
     </div>
   );

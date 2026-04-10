@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { T, MONO, COND, SANS, OfficeBadge, OFFICE_COLORS, fmt$ } from '../components/shared'
 import { DEALS, OFFICE_STATS, TARGETS, DEFAULT_SETTINGS } from '../data/api'
+import { fetchLiveDeals, fetchLiveOfficeStats } from '../data/supabase'
 
 // ── OFFICE SUMMARY TABLE ──────────────────────────────────────────────────────
 function pctThruCurrentMonth() {
@@ -9,8 +10,9 @@ function pctThruCurrentMonth() {
   return Math.round((now.getDate() / daysInMonth) * 100)
 }
 
-function OfficeSummaryTable({ officeFilter }) {
+function OfficeSummaryTable({ officeFilter, liveOfficeStats }) {
   const offices = officeFilter === 'All' ? ['Orem', 'Boise', 'Phoenix'] : [officeFilter]
+  const stats = liveOfficeStats || OFFICE_STATS
 
   return (
     <div style={{ overflowX:'auto', borderRadius:14 }}>
@@ -25,9 +27,10 @@ function OfficeSummaryTable({ officeFilter }) {
         </thead>
         <tbody>
           {offices.map((office, i) => {
-            const s = OFFICE_STATS[office]
+            const s = stats[office] || OFFICE_STATS[office]
             const t = TARGETS[office]
             const oc = OFFICE_COLORS[office]
+            const totalDeals = s.monthlyCloses || s.totalDeals || 0
             const pct = Math.min(100, Math.round((s.monthlyRevenue / t.monthlyRevenue) * 100))
             const pctThruMonth = pctThruCurrentMonth()
             const paceDelta = pctThruMonth - pct
@@ -46,7 +49,7 @@ function OfficeSummaryTable({ officeFilter }) {
                 </td>
                 {/* Closes */}
                 <td style={{ padding:'14px 16px', textAlign:'center' }}>
-                  <div style={{ fontFamily:COND, fontSize:22, fontWeight:900, color:T.text }}>{s.totalDeals}</div>
+                  <div style={{ fontFamily:COND, fontSize:22, fontWeight:900, color:T.text }}>{totalDeals}</div>
                   <div style={{ fontFamily:MONO, fontSize:9, color:T.muted, marginTop:2 }}>this month</div>
                 </td>
                 {/* MTD Revenue */}
@@ -81,10 +84,13 @@ function OfficeSummaryTable({ officeFilter }) {
         </tbody>
         {officeFilter === 'All' && (() => {
           const allOffices = ['Orem', 'Boise', 'Phoenix']
-          const totalRevenue  = allOffices.reduce((s, o) => s + OFFICE_STATS[o].monthlyRevenue, 0)
+          const totalRevenue  = allOffices.reduce((s, o) => s + (stats[o] || OFFICE_STATS[o]).monthlyRevenue, 0)
           const totalGoal     = allOffices.reduce((s, o) => s + TARGETS[o].monthlyRevenue, 0)
-          const totalCloses   = allOffices.reduce((s, o) => s + OFFICE_STATS[o].totalDeals, 0)
-          const totalOverride = allOffices.reduce((s, o) => s + Math.round(OFFICE_STATS[o].monthlyRevenue * DEFAULT_SETTINGS.overrides[o] / 100), 0)
+          const totalCloses   = allOffices.reduce((s, o) => {
+            const o_stats = stats[o] || OFFICE_STATS[o]
+            return s + (o_stats.monthlyCloses || o_stats.totalDeals || 0)
+          }, 0)
+          const totalOverride = allOffices.reduce((s, o) => s + Math.round((stats[o] || OFFICE_STATS[o]).monthlyRevenue * DEFAULT_SETTINGS.overrides[o] / 100), 0)
           const totalPct = Math.min(100, Math.round((totalRevenue / totalGoal) * 100))
           const pctThruMonth = pctThruCurrentMonth()
           const paceDelta = pctThruMonth - totalPct
@@ -148,14 +154,23 @@ function DealLogTable({ officeFilter }) {
   const [filterSetter, setFilterSetter] = useState('all')
   const [filterStatus, setFilterStatus] = useState('all')
   const [search,       setSearch]       = useState('')
+  const [liveDeals,    setLiveDeals]    = useState(null)
 
-  const closers  = ['all', ...new Set(DEALS.map(d => d.closer))]
-  const setters  = ['all', ...new Set(DEALS.map(d => d.setter))]
+  useEffect(() => {
+    fetchLiveDeals(60)
+      .then(d => setLiveDeals(d))
+      .catch(() => setLiveDeals(null))
+  }, [])
+
+  const source = liveDeals || DEALS
+
+  const closers  = ['all', ...new Set(source.map(d => d.closer))]
+  const setters  = ['all', ...new Set(source.map(d => d.setter))]
   const statuses = ['all', 'active', 'inactive']
 
   const toggleSort = key => { if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc'); else { setSortKey(key); setSortDir('desc') } }
 
-  const deals = DEALS
+  const deals = source
     .filter(d =>
       (officeFilter === 'All' || d.office === officeFilter) &&
       (filterCloser === 'all' || d.closer === filterCloser) &&
@@ -197,6 +212,10 @@ function DealLogTable({ officeFilter }) {
 
   return (
     <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+      {liveDeals && <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+        <span style={{ fontFamily:MONO, fontSize:9, color:T.cyan, letterSpacing:'0.08em' }}>● LIVE</span>
+        <span style={{ fontFamily:MONO, fontSize:9, color:T.muted }}>{liveDeals.length} deals · last 60 days</span>
+      </div>}
       {/* Quick filter + search */}
       <div style={{ display:'flex', alignItems:'center', gap:8, flexWrap:'wrap' }}>
         <input
@@ -255,6 +274,13 @@ function DealLogTable({ officeFilter }) {
 // ── REVENUE PAGE ──────────────────────────────────────────────────────────────
 export default function Revenue() {
   const [officeFilter, setOfficeFilter] = useState('All')
+  const [liveOfficeStats, setLiveOfficeStats] = useState(null)
+
+  useEffect(() => {
+    fetchLiveOfficeStats()
+      .then(data => setLiveOfficeStats(data.offices))
+      .catch(() => setLiveOfficeStats(null))
+  }, [])
 
   return (
     <div className="page-grid" style={{ flex:1, overflow:'auto', padding:'16px', display:'flex', flexDirection:'column', gap:20 }}>
@@ -281,7 +307,7 @@ export default function Revenue() {
       {/* Office Summary Table */}
       <div>
         <div style={{ fontFamily:MONO, fontSize:9, color:T.muted, letterSpacing:'0.12em', marginBottom:8 }}>OFFICE SUMMARY</div>
-        <OfficeSummaryTable officeFilter={officeFilter} />
+        <OfficeSummaryTable officeFilter={officeFilter} liveOfficeStats={liveOfficeStats} />
       </div>
 
       {/* Deal Log */}
