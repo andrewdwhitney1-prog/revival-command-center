@@ -62,17 +62,19 @@ export function calcHealthScore(metrics) {
   return Math.round(revScore * 0.40 + ranScore * 0.20 + dmsScore * 0.10 + recruitScore * 0.30)
 }
 
-// Grade bands: 0-54 Critical, 55-74 At Risk, 75-89 Healthy, 90-100 Elite
-export function healthColor(score) {
-  if (score >= 90) return '#69ff47'  // Elite — neon green
-  if (score >= 75) return '#4CAF72'  // Healthy — green
-  if (score >= 55) return '#D4A017'  // At Risk — yellow
-  return '#E05252'                   // Critical — red
+// Grade bands — driven by Settings thresholds (green/yellow/orange), red is below orange
+export function healthColor(score, thresholds = null) {
+  const t = thresholds || { green: 80, yellow: 60, orange: 40 }
+  if (score >= t.green)  return '#4CAF72'  // Healthy — green
+  if (score >= t.yellow) return '#D4A017'  // At Risk — yellow
+  if (score >= t.orange) return '#E07A22'  // Orange
+  return '#E05252'                         // Critical — red
 }
-export function healthLabel(score) {
-  if (score >= 90) return 'ELITE'
-  if (score >= 75) return 'HEALTHY'
-  if (score >= 55) return 'AT RISK'
+export function healthLabel(score, thresholds = null) {
+  const t = thresholds || { green: 80, yellow: 60, orange: 40 }
+  if (score >= t.green)  return 'HEALTHY'
+  if (score >= t.yellow) return 'AT RISK'
+  if (score >= t.orange) return 'ORANGE'
   return 'CRITICAL'
 }
 

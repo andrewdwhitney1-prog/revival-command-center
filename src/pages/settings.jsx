@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { T, MONO, COND, SANS, Btn, TabBar, OFFICE_COLORS, fmt$ } from '../components/shared'
 import { DEFAULT_SETTINGS, OFFICES } from '../data/api'
+import { useThresholds, updateThresholds } from '../data/supabase'
 
 function SettingRow({ label, sub, children }) {
   return (
@@ -98,8 +99,40 @@ function OfficeTargets() {
 
 // ── HEALTH SCORE THRESHOLDS ───────────────────────────────────────────────────
 function ThresholdSettings() {
+  const { data: liveThresh, reload } = useThresholds()
   const [thresh, setThresh] = useState(DEFAULT_SETTINGS.thresholds)
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+
+  useEffect(() => {
+    if (liveThresh) setThresh(liveThresh)
+  }, [liveThresh])
+
   const set = (k,v) => setThresh(t => ({...t,[k]:v}))
+
+  const save = async () => {
+    if (thresh.green <= thresh.yellow || thresh.yellow <= thresh.orange) {
+      alert('Invalid: green must be > yellow > orange')
+      return
+    }
+    setSaving(true)
+    try {
+      await updateThresholds({
+        green: Number(thresh.green),
+        yellow: Number(thresh.yellow),
+        orange: Number(thresh.orange),
+      })
+      window.dispatchEvent(new Event('revival_thresholds_updated'))
+      await reload()
+      setSaved(true)
+      setTimeout(() => setSaved(false), 2500)
+    } catch (e) {
+      alert(`Save failed: ${e.message}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <div style={{ background:T.surface2, border:`1px solid ${T.border}`, borderRadius:14, padding:'20px 22px' }}>
       <div style={{ fontFamily:COND, fontSize:14, fontWeight:800, color:T.text, letterSpacing:'0.06em', marginBottom:16 }}>HEALTH SCORE COLOR THRESHOLDS</div>
@@ -129,7 +162,9 @@ function ThresholdSettings() {
         ))}
       </div>
       <div style={{ display:'flex', justifyContent:'flex-end', marginTop:14 }}>
-        <Btn color={T.cyan} icon="💾" small>SAVE THRESHOLDS</Btn>
+        <Btn onClick={save} color={saved?T.teal:T.cyan} icon={saving?'⏳':saved?'✓':'💾'} small disabled={saving}>
+          {saving?'SAVING…':saved?'SAVED!':'SAVE THRESHOLDS'}
+        </Btn>
       </div>
     </div>
   )

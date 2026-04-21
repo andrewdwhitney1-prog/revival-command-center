@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { T, MONO, COND, SANS, ProgressBar, Sparkline, Badge, Btn, OFFICE_COLORS, fmt$ } from '../components/shared'
-import { OFFICES, OFFICE_STATS, ALERTS, INCOMING_REPS, SETTER_LB, INSIGHTS, CALENDAR_EVENTS, EVENT_COLORS, fetchHealthData, getTargets, calcHealthScore, healthColor, healthLabel } from '../data/api'
-import { useLiveOfficeStats, useRecruitingStats, fetchNewReps, generateLiveInsights } from '../data/supabase'
+import { OFFICES, OFFICE_STATS, ALERTS, INCOMING_REPS, SETTER_LB, INSIGHTS, CALENDAR_EVENTS, EVENT_COLORS, fetchHealthData, getTargets, calcHealthScore, healthColor, healthLabel, DEFAULT_SETTINGS } from '../data/api'
+import { useLiveOfficeStats, useRecruitingStats, fetchNewReps, generateLiveInsights, useHealthTrends, useRecruitingPanel, useThresholds } from '../data/supabase'
+import RecruitingPanel from '../components/RecruitingPanel'
 import { AreaChart, Area, ResponsiveContainer, Tooltip } from 'recharts'
 
 // ── STAT COLOR MAP ────────────────────────────────────────────────────────────
@@ -32,7 +33,7 @@ function ScoreRing({ score, color, size = 88 }) {
 }
 
 // ── HEALTH CARD ───────────────────────────────────────────────────────────────
-function HealthCard({ office, data, targets, setPage }) {
+function HealthCard({ office, data, targets, thresholds, setPage }) {
   const [hov, setHov] = useState(false)
   const oc = OFFICE_COLORS[office]
 
@@ -50,7 +51,8 @@ function HealthCard({ office, data, targets, setPage }) {
     repCount:     data.repCount     ?? data.activeSetters ?? 1,
     newRecruits:  data.newRecruits  ?? 0,
   })
-  const scoreColor  = healthColor(healthScore)
+  const activeThresh = thresholds || DEFAULT_SETTINGS.thresholds
+  const scoreColor  = healthColor(healthScore, activeThresh)
 
   const revPerRepWk = data.revPerRepWk || 0
   const revColor2 = revPerRepWk >= 16000 ? SC.green : revPerRepWk >= 12000 ? SC.yellow : SC.red
@@ -109,7 +111,7 @@ function HealthCard({ office, data, targets, setPage }) {
         {/* ── 6-week sparkline ── */}
         <div style={{ marginBottom:14 }}>
           <div style={{ fontFamily:MONO, fontSize:8, color:T.muted, letterSpacing:'0.12em', marginBottom:5 }}>6-WEEK HEALTH TREND</div>
-          <div style={{ width:'100%' }}><Sparkline data={data.healthTrend ?? data.scoreTrend} color={scoreColor} width={220} height={32} /></div>
+          <div style={{ width:'100%' }}><Sparkline data={data.healthTrend ?? data.scoreTrend} color={scoreColor} width={220} height={32} bands={activeThresh} /></div>
         </div>
 
         {/* ── Stat tiles ── */}
@@ -699,6 +701,9 @@ export default function Home({ setPage }) {
   const [targets, setTargets] = useState(() => getTargets())
 
   const { data: liveData, loading: liveLoading, lastSync: supabaseSync, refresh: refreshLive } = useLiveOfficeStats()
+  const { data: healthTrends } = useHealthTrends(OFFICES)
+  const { data: recruitingPanelRows } = useRecruitingPanel()
+  const { data: liveThresholds } = useThresholds()
   const { data: recruitingData, refresh: refreshRecruiting } = useRecruitingStats()
 
   // Reload targets whenever settings page saves them
@@ -757,12 +762,16 @@ export default function Home({ setPage }) {
         <Btn icon="↻" color={T.cyan} small onClick={handleRefresh}>REFRESH</Btn>
       </div>
 
+      {/* RECRUITING PIPELINE PANEL */}
+      <RecruitingPanel rows={recruitingPanelRows} />
+
       {/* HEALTH CARDS */}
       <div style={{ display:'flex', gap:12, flexWrap:'wrap', flexShrink:0 }}>
         {cardsReady
           ? OFFICES.map(o => {
               const merged = mergeOfficeData(o, healthData, liveData, recruitingData)
-              return <HealthCard key={o} office={o} data={merged} targets={targets[o] ?? {}} setPage={setPage} />
+              const withTrend = { ...merged, healthTrend: healthTrends[o] }
+              return <HealthCard key={o} office={o} data={withTrend} targets={targets[o] ?? {}} thresholds={liveThresholds} setPage={setPage} />
             })
           : OFFICES.map(o => (
               <div key={o} style={{ flex:'1 1 220px', background:T.surface2, border:`1px solid ${T.border}`, borderRadius:16, padding:'22px', minHeight:280, display:'flex', alignItems:'center', justifyContent:'center' }}>

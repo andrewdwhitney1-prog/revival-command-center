@@ -168,15 +168,56 @@ export function Btn({ children, onClick, color = T.cyan, small, icon, outline, d
 }
 
 // ── SPARKLINE (SVG inline chart) ──────────────────────────────────────────────
-export function Sparkline({ data, color = '#00D4FF', width = 80, height = 28 }) {
+// Band colors for health-score Sparkline segment coloring (matches Settings thresholds)
+const BAND_COLORS = { green: '#4CAF72', yellow: '#D4A017', orange: '#E07A22', red: '#E05252' }
+function bandColorFor(value, bands) {
+  if (!bands) return null
+  if (value >= bands.green)  return BAND_COLORS.green
+  if (value >= bands.yellow) return BAND_COLORS.yellow
+  if (bands.orange != null && value >= bands.orange) return BAND_COLORS.orange
+  return BAND_COLORS.red
+}
+
+export function Sparkline({ data, color = '#00D4FF', width = 80, height = 28, bands = null }) {
   if (!data || data.length < 2) return null
   const min = Math.min(...data), max = Math.max(...data)
   const range = max - min || 1
-  const pts = data.map((v, i) => {
+  const coords = data.map((v, i) => {
     const x = (i / (data.length - 1)) * width
     const y = height - ((v - min) / range) * (height - 4) - 2
-    return `${x},${y}`
-  }).join(' ')
+    return { x, y, v }
+  })
+  const pts = coords.map(c => `${c.x},${c.y}`).join(' ')
+
+  // Banded mode: render each segment in its band color, fill uses neutral color
+  if (bands) {
+    const fillColor = color
+    return (
+      <svg width={width} height={height} style={{ overflow:'visible' }}>
+        <defs>
+          <linearGradient id={`sg-${fillColor.replace('#','')}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={fillColor} stopOpacity="0.18" />
+            <stop offset="100%" stopColor={fillColor} stopOpacity="0.0" />
+          </linearGradient>
+        </defs>
+        <polygon points={`0,${height} ${pts} ${width},${height}`} fill={`url(#sg-${fillColor.replace('#','')})`} />
+        {coords.slice(0, -1).map((c, i) => {
+          const next = coords[i+1]
+          const avg = (c.v + next.v) / 2
+          const segColor = bandColorFor(avg, bands)
+          return (
+            <line
+              key={i}
+              x1={c.x} y1={c.y} x2={next.x} y2={next.y}
+              stroke={segColor} strokeWidth="1.5"
+              strokeLinecap="round" strokeLinejoin="round"
+            />
+          )
+        })}
+      </svg>
+    )
+  }
+
   return (
     <svg width={width} height={height} style={{ overflow:'visible' }}>
       <defs>

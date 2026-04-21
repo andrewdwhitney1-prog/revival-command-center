@@ -1468,3 +1468,126 @@ export async function fetchZohoYTD() {
     scrapedAt,
   }
 }
+
+// ── HEALTH TREND (6-week sparkline source) ──────────────────────────────────
+export async function fetchHealthTrend(office, days = 42) {
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
+    .toISOString().slice(0, 10)
+  const url = `${SUPABASE_URL}/rest/v1/cc_health_snapshots?office=eq.${encodeURIComponent(office)}&snapshot_date=gte.${since}&select=snapshot_date,health_score&order=snapshot_date.asc`
+  const res = await fetch(url, {
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+  })
+  if (!res.ok) throw new Error(`trend fetch failed: ${res.status}`)
+  return res.json()
+}
+
+// ── APP SETTINGS (global singleton — thresholds, sync, feature flags) ───────
+export async function fetchAppSettings() {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/cc_app_settings?id=eq.1&select=*`,
+    { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` } }
+  )
+  if (!res.ok) throw new Error(`app settings fetch failed: ${res.status}`)
+  const rows = await res.json()
+  return rows[0] || null
+}
+
+export async function fetchThresholds() {
+  const s = await fetchAppSettings()
+  if (!s) return null
+  return { green: s.threshold_green, yellow: s.threshold_yellow, orange: s.threshold_orange }
+}
+
+export async function updateThresholds(patch) {
+  const body = {
+    threshold_green:  patch.green,
+    threshold_yellow: patch.yellow,
+    threshold_orange: patch.orange,
+    updated_at: new Date().toISOString(),
+  }
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/cc_app_settings?id=eq.1`,
+    {
+      method: 'PATCH',
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation',
+      },
+      body: JSON.stringify(body),
+    }
+  )
+  if (!res.ok) throw new Error(`thresholds update failed: ${res.status} ${await res.text()}`)
+  return (await res.json())[0]
+}
+
+export function useThresholds() {
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const load = useCallback(async () => {
+    try { setLoading(true); setData(await fetchThresholds()) }
+    catch (e) { console.error('[useThresholds]', e); setData(null) }
+    finally { setLoading(false) }
+  }, [])
+  useEffect(() => {
+    load()
+    const onUpdate = () => load()
+    window.addEventListener('revival_thresholds_updated', onUpdate)
+    return () => window.removeEventListener('revival_thresholds_updated', onUpdate)
+  }, [load])
+  return { data, loading, reload: load }
+}
+
+// ── RECRUITING PANEL (candidate names by stage) ─────────────────────────────
+export async function fetchRecruitingPanel() {
+  const res = await fetch(`${RECRUITING_URL}/rest/v1/rpc/get_recruiting_panel`, {
+    method: 'POST',
+    headers: {
+      apikey: RECRUITING_ANON_KEY,
+      Authorization: `Bearer ${RECRUITING_ANON_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({}),
+  })
+  if (!res.ok) throw new Error(`recruiting panel fetch failed: ${res.status}`)
+  return res.json()
+}
+
+export function useRecruitingPanel() {
+  const [data, setData] = useState([])
+  const [loading, setLoading] = useState(true)
+  useEffect(() => {
+    let alive = true
+    fetchRecruitingPanel()
+      .then(r => { if (alive) setData(r) })
+      .catch(e => console.error('[useRecruitingPanel]', e))
+      .finally(() => { if (alive) setLoading(false) })
+    return () => { alive = false }
+  }, [])
+  return { data, loading }
+}
+
+export function useHealthTrends(offices) {
+  const [data, setData] = useState({})
+  const [loading, setLoading] = useState(true)
+  const key = (offices || []).join(',')
+  useEffect(() => {
+    if (!offices?.length) return
+    let alive = true
+    Promise.all(
+      offices.map(o => fetchHealthTrend(o, 42).then(rows => [o, rows]))
+    )
+      .then(pairs => {
+        if (!alive) return
+        const map = Object.fromEntries(
+          pairs.map(([o, rows]) => [o, rows.map(r => r.health_score)])
+        )
+        setData(map)
+      })
+      .catch(e => console.error('[useHealthTrends]', e))
+      .finally(() => { if (alive) setLoading(false) })
+    return () => { alive = false }
+  }, [key])
+  return { data, loading }
+}
